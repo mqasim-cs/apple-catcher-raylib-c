@@ -1,0 +1,352 @@
+#include "raylib.h"
+#include "stdio.h"
+
+#define NumberOfApples 14     //lets do 14 apples as i dont think they will all be present at the same time
+const int ScreenHeight = 720;
+const int ScreenWidth = 1280;
+float AppleSPeed = 0;
+int result = 0;
+int Lives = 3;
+double SpeedConstant = 0.00095;//Ratio to increase apple speed
+/*
+    To do list
+
+    (Done)Create a Lives system.
+    (Done)Make game more difficult as your score increases ; maybe as score increases have the maximum time between Apple be decreased
+    (Done)Draw the basket at the bottom.
+    (Almost Done, Fall speed remaining)Make speed independant of the screen resolution.(Future me ,halfway done added lots of Resolution depednant things)
+    (Done) Randomize the the time between apple fall.
+    (Done)Add some textures and beutify the game.(Dont know how :)  )
+    Maybe diffrentiate the struct Apple from the ingame Apple
+    (done)Add moving sky background that gets faster as game proceeds
+    (partially done)Add a title screen and gameover screen ,with the ability to restart.
+    
+
+    In future Add
+    Powerups->One power up allows u to move up down as well. another slows apple, another increases score.
+    Add diffrent fruits such as add oranges that u have to cut with mouse(Fruit ninja).
+    Rotten apples and Golden apples.(low)
+    Create a score board. with highscores(low)
+    Save scores via filehandling.(priority low)
+
+*/
+
+typedef struct Apple
+{
+    int x;
+    int y;
+    int height;
+    int width;
+    bool Active;
+}Apple;
+
+void BasketMove(Rectangle *Basket , int speed);
+bool CheckCollision(Rectangle rec1, Apple Apple);
+void RandomSetApple(Apple Apple[],int Scr44eenWidth,int Total);
+void ActivateApple(Apple Apple[],int *PCurrentFrame,int *PLastFrame,int *PChooseAppleToActivate);
+void AppleFall (Apple Apple[]);//causes activated apple to fall 
+void CheckApple(Apple Apple[], int *PLive);
+void GameOverScreen(Apple Apple[]);
+
+
+int main (void)
+{   
+
+   
+    
+    Rectangle Basket;
+    Basket.height= ScreenHeight/6;
+    Basket.x = ScreenWidth/2;    //initializing basket :should have made it a struct :( edit: I have made it a struct
+    Basket.y = ScreenHeight - Basket.height - ScreenHeight*0.051;// made it a bit higher than the bottom
+    Basket.width = ScreenWidth/7;
+    float BasketSpeed = 7;
+    
+    //Now lets Initialize them Apples
+
+    Apple Apple[NumberOfApples]; //initializing the size of All Apples
+    for(int i = 0 ; i < NumberOfApples; i++)
+    {
+        Apple[i].height = ScreenHeight/12;
+        Apple[i].width = ScreenWidth/16;
+    }
+    InitWindow(ScreenWidth,ScreenHeight,"APPLE CATCHER 90000");
+
+    SetTargetFPS(60); //in built function
+    int FpsCounter;
+    int LastFrame = 0;//it stores the time of when the last apple fell
+    int CurrentFrame = 0;//counting frames as a way to determine when to make the apple fall, (could have used a better variable name)
+    int ChooseAppleToActivate = 0;
+    Texture2D TitleScreen = LoadTexture("Title6.png");
+    Texture2D PixelHeart = LoadTexture("Heart2.png");
+    Texture2D PixelBasket = LoadTexture("Catcher.png");
+    Texture2D PixelApple = LoadTexture("Apple.png");
+    Texture2D Sky = LoadTexture("SKY3.png");
+    /*
+    so lets scroll the background down but since the background would end after some time lets create another bakcground sky 2 that that is also moving behind it
+    when sky 1 moves out of screen it would be teleported to behing sky 2 conitiniuing the process
+    */
+    float BackGroundHeight = Sky.height*(float)ScreenWidth/Sky.width; //Get the Ratio between to ScreenWidth and Sky width to get the scaling factor we need to multiply the sky height by 
+    float BackGroundOffset1 = 0;//The first sky will start at origin
+    float BackGroundOffset2 = -BackGroundHeight;//Setting the Second sky abouve the first sky
+
+    double ScrollSpeed = 2.0f;      // Speed of scrolling
+    while (!WindowShouldClose())
+    {
+        BeginDrawing();
+        ClearBackground(WHITE);
+        
+        BackGroundOffset1+=ScrollSpeed;//Make sky1 go down
+        BackGroundOffset2+=ScrollSpeed;//make sy 2 go down
+        if(BackGroundOffset1>=BackGroundHeight)    //if it moves out of screen from below place it above the sky2
+        {
+            BackGroundOffset1 =BackGroundOffset2 - BackGroundHeight;
+        }
+        if(BackGroundOffset2>=BackGroundHeight)//if it moves out of screen from below place it above sky1
+        {
+            BackGroundOffset2 =  BackGroundOffset1- BackGroundHeight;
+        }
+        DrawTexturePro(Sky,(Rectangle){0,0,Sky.width,Sky.height}//Draw fully
+        ,(Rectangle){0,BackGroundOffset1,ScreenWidth,BackGroundHeight}//Draw it at some height in a stretched way
+        ,(Vector2){0,0},0,WHITE);//ok so basically Draw sky fully on screen with some change in height on the full window
+        
+        DrawTexturePro(Sky,(Rectangle){0,0,Sky.width,-Sky.height},(Rectangle){0,BackGroundOffset2,ScreenWidth,BackGroundHeight},(Vector2){0,0},0,WHITE);// The minus sign is to flip the texture for perfect mirroring
+        //TITLE SCREEN        
+        DrawTexturePro(TitleScreen,(Rectangle){0,0,TitleScreen.width,TitleScreen.height},(Rectangle){0,0,ScreenWidth,ScreenHeight},(Vector2){0,0},0,WHITE);
+        EndDrawing();
+        printf("Press Enter to continue \n");
+        if(IsKeyPressed(KEY_ENTER))
+        {
+           break; 
+        }
+    }
+    
+    
+    while(!WindowShouldClose())
+    {   //Sky logic
+
+        BackGroundOffset1+=ScrollSpeed;//Make sky1 go down
+        BackGroundOffset2+=ScrollSpeed;//make sy 2 go down
+        if(BackGroundOffset1>=BackGroundHeight)    //if it moves out of screen from below place it above the sky2
+        {
+            BackGroundOffset1 =BackGroundOffset2 - BackGroundHeight;
+        }
+        if(BackGroundOffset2>=BackGroundHeight)//if it moves out of screen from below place it above sky1
+        {
+            BackGroundOffset2 =  BackGroundOffset1- BackGroundHeight;
+        }
+
+        if(Lives<1) //end game if lives become zero
+        {
+            GameOverScreen(Apple);
+            ScrollSpeed = 2.0f;//need to also reset it ,later add to function
+        }
+        FpsCounter++;                                     //counts total fps since game started
+        ScrollSpeed += FpsCounter*((double)(0.00000190));
+        if(result<150){// increase speed of apple to a limit
+        AppleSPeed = ScrollSpeed;
+        BasketSpeed += SpeedConstant;
+
+        printf("%lf\n",BasketSpeed);
+        }
+        CurrentFrame = FpsCounter;//current frame takes the total frames since game start 
+        ClearBackground(LIGHTGRAY);//set backrground to Black
+        DrawRectangleGradientV(0, 0, ScreenWidth, ScreenHeight, SKYBLUE, DARKBLUE);//Placeholder for drawing a background
+        RandomSetApple(Apple,ScreenWidth,NumberOfApples);//All non activated apples are taken out of screen to a random position
+        ActivateApple(Apple,&CurrentFrame,&LastFrame,&ChooseAppleToActivate); //activate an apple every few seconds
+        AppleFall(Apple);//causes active apple to fall down 
+        CheckApple(Apple,&Lives);//check if an apple has fallen down and if it has deactivate it and decrease Lives
+        for(int i = 0; i < NumberOfApples; i++)      //check collision, if collision ,increase result and deactivate apple
+        {
+            if(CheckCollision(Basket, Apple[i]))
+            {
+                result+=10;
+                Apple[i].Active = false;
+            }
+        }
+        BeginDrawing();
+        //Drawing SKy
+        DrawTexturePro(Sky,(Rectangle){0,0,Sky.width,Sky.height}//Draw fully
+        ,(Rectangle){0,BackGroundOffset1,ScreenWidth,BackGroundHeight}//Draw it at some height in a stretched way
+        ,(Vector2){0,0},0,WHITE);//ok so basically Draw sky fully on screen with some change in height on the full window
+        DrawTexturePro(Sky,(Rectangle){0,0,Sky.width,-Sky.height},(Rectangle){0,BackGroundOffset2,ScreenWidth,BackGroundHeight},(Vector2){0,0},0,WHITE);// The minus sign is to flip the texture for perfect mirroring
+
+        BasketMove(&Basket , BasketSpeed);      //moves basket duhh
+        DrawTexturePro(PixelBasket,
+        (Rectangle){40,140,PixelBasket.width-20,PixelBasket.height-120},// some extra adjustments required to match the sprite with the hitbox mostly
+        (Rectangle){Basket.x,Basket.y,Basket.width,Basket.height},
+        (Vector2){0,0},0,WHITE);
+        //DrawRectangle(Basket.x, Basket.y, Basket.width , Basket.height , RED); //Draws the basket or the hitbox idk, shoulda used struct rectangle//old code
+        for(int i = 0; i < NumberOfApples ;i++)  //Draws the activated apple
+        {
+            if(Apple[i].Active)
+            {
+                DrawTexturePro(PixelApple
+                ,(Rectangle){0,0,PixelApple.width,PixelApple.height}
+                ,(Rectangle){Apple[i].x,Apple[i].y ,Apple[i].width,Apple[i].height}
+                ,(Vector2){0,0},0,WHITE);
+                //DrawRectangle(Apple[i].x, Apple[i].y ,Apple[i].width,Apple[i].height, RED ); old code
+                
+            }
+        }
+        for(int i = 0; i < Lives; i++)//Display lives
+        {
+            DrawTexture(PixelHeart,50+64*i,50,WHITE);
+           //DrawTexturePro(PixelHeart,(Rectangle){0,0,PixelApple.width,PixelApple.height},(Rectangle){100+100*i,100,50,50},(Vector2){0,0},0,WHITE);
+            //DrawCircle(100+100*i,100,50,PINK);
+        }
+        DrawText(TextFormat("Score = %d",result),ScreenWidth/1.30,ScreenHeight*0.1,50,RED);
+        EndDrawing();
+    }
+    UnloadTexture(TitleScreen);
+    UnloadTexture(PixelHeart);
+    UnloadTexture(PixelBasket);
+    UnloadTexture(Sky);
+    UnloadTexture(PixelApple);
+    CloseWindow();
+    return 0;
+}
+
+
+
+
+
+
+bool CheckCollision(Rectangle rec1, Apple Apple)
+{
+    bool collision = false;
+
+    if ((rec1.x < (Apple.x + Apple.width) && (rec1.x + rec1.width) > Apple.x) &&
+        (rec1.y < (Apple.y + Apple.height) && (rec1.y + rec1.height) > Apple.y)) 
+        collision = true;
+
+    return collision;
+}
+
+
+void BasketMove(Rectangle *Basket , int speed)//user input
+{
+    
+        if(IsKeyDown(KEY_LEFT))
+        {
+            if(Basket->x>0)
+            Basket->x -= speed;
+        }
+        else if(IsKeyDown(KEY_RIGHT))
+        {
+            if((Basket->x)<ScreenWidth-Basket->width)//preventing out of bound
+            Basket->x += speed;
+        }
+}
+
+
+void RandomSetApple(Apple Apple[],int ScreenWidth,int Total) //Goes throught the whole struct apple and changes position of inactive  apples to out of screen
+{
+    for(int i = 0; i < Total; i++)// No need for total as it is stored in numberofaplle
+    {
+        if(!Apple[i].Active )//either 0 , 1
+        {
+            Apple[i].x = GetRandomValue(50,ScreenWidth-50); //replace 50 with something to determine the x position of ball.
+            Apple[i].y = -100;
+        }
+    }    
+}
+
+void ActivateApple(Apple Apple[],int *PCurrentFrame,int *PLastFrame,int *PChooseAppleToActivate)
+{
+    static int FramesBetweenApple = 120;
+    int MaximumFrameBetweenApple;
+    int MinimumFramesBetweenApple = 50;
+    if(result>200)   // Varying falling apples with Results
+    {
+        MaximumFrameBetweenApple = 75;
+        MinimumFramesBetweenApple = 40;
+    }
+    else if (result>150)
+    {
+        MaximumFrameBetweenApple = 90;
+    }
+    else if (result>120)
+    {
+        MaximumFrameBetweenApple = 120;
+    }
+    else
+    {
+        MaximumFrameBetweenApple = 180;
+    }
+    if((*PCurrentFrame - *PLastFrame == FramesBetweenApple))// every 2 seconds activates an appple
+       {
+            Apple[*PChooseAppleToActivate].Active = 1;
+            *PLastFrame = *PCurrentFrame;
+            *PChooseAppleToActivate+=1; // now next apple will be activated
+            *PChooseAppleToActivate = *PChooseAppleToActivate%NumberOfApples; // the apple should be choosen from 0 to number of apples, not more then number of apples
+            FramesBetweenApple = GetRandomValue(MinimumFramesBetweenApple,MaximumFrameBetweenApple); //creates some random time between apple activation
+            printf("\n Apple activated = %d\n", *PChooseAppleToActivate);
+       }
+}
+
+
+
+void AppleFall (Apple Apple[])//causes activated apple to fall down
+{
+    
+    for(int i = 0; i < NumberOfApples; i++) //causes activated apple to fall down
+    {
+        if(Apple[i].Active )  //if apple is active it will fall down
+        {
+            Apple[i].y += AppleSPeed; //apples falls n unit down every frame
+        }
+    }
+}
+
+void CheckApple(Apple Apple[],int *PLives) // Check li
+{
+    for(int i = 0 ; i < NumberOfApples; i++)         //inactivates apple that reach the end
+    {
+        if(Apple[i].y > 700)//Change 700 to be independant of screen resolution
+        {
+            printf(" i = %d, y = %d , active =%d", i , Apple[i].y , Apple[i].Active);
+            Apple[i].Active = false;
+            *PLives-=1;
+            printf(" i = %d, y = %d , active =%d", i , Apple[i].y , Apple[i].Active);
+
+        }
+    }
+}
+
+void GameOverScreen(Apple Apple[]) 
+{
+    while (!WindowShouldClose()) 
+    {
+        BeginDrawing();
+        ClearBackground(DARKGRAY);
+        DrawText("GAME OVER", ScreenWidth / 2 - 100, ScreenHeight / 2 - 50, 40, RED);
+        DrawText(TextFormat("Your Score: %d", result), ScreenWidth / 2 - 100, ScreenHeight / 2, 20, WHITE);
+        DrawText("Press R to Restart", ScreenWidth / 2 - 100, ScreenHeight / 2 + 30, 20, WHITE);
+        DrawText("Press ESC to Exit", ScreenWidth / 2 - 100, ScreenHeight / 2 + 60, 20, WHITE);
+        EndDrawing();
+
+        if (IsKeyPressed(KEY_R)) 
+        {
+            // Reset game state
+            Lives = 3; // Reset lives
+            result = 0; // Reset score
+
+            // Reset apples
+            for (int i = 0; i < NumberOfApples; i++) 
+            {
+                Apple[i].Active = false; // Deactivate all apples
+                Apple[i].x = 0; // Reset position
+                Apple[i].y = -100; // Move off-screen
+            }
+
+            break; // Exit the game over screen and restart the game
+        }
+        if (IsKeyPressed(KEY_ESCAPE)) 
+        {
+            CloseWindow(); // Exit the game
+        }
+    }
+}
+
+
+ 
